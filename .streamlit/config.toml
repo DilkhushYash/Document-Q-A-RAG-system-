@@ -1,0 +1,9 @@
+[server]
+maxUploadSize = 200
+fileWatcherType = "auto"
+
+[client]
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
