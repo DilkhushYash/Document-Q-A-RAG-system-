@@ -29,12 +29,16 @@ LabhTex_RAG_Assessment/
 │   ├── documents/               # Uploaded and local sample PDF/TXT files
 │   └── index/                   # Saved FAISS index and metadata (gitignored)
 ├── results/
-│   └── chunks_preview.jsonl     # Saved chunk output JSONL
+│   ├── chunks_preview.jsonl     # Saved chunk output JSONL
+│   └── evaluation_results.md    # Generated 10-question Before/After report
 ├── src/
 │   ├── app.py                   # Responsive Streamlit UI (upload, multi-chat, cost tracking)
 │   ├── document_processor.py    # PDF/TXT extraction, normalization, chunking & persistence
 │   ├── vector_store.py          # Embedding & FAISS index build/load/search
 │   └── rag_pipeline.py          # Retrieval, summary sampling, streaming generator, citations & cost
+├── tests/
+│   ├── 01.jpg                   # Example conversation screenshot 1
+│   └── 02.jpg                   # Example conversation screenshot 2
 ├── .env.example                 # Environment variable template
 ├── .gitignore
 ├── requirements.txt             # Direct project dependencies only
@@ -45,8 +49,30 @@ LabhTex_RAG_Assessment/
 
 ## Architecture & Pipeline Flow
 
+```mermaid
+flowchart TD
+    A["PDF / TXT Files<br/>(Upload or data/documents/)"] --> B["Text Extraction & Normalization<br/>PyMuPDF blocks / UTF-8"]
+    B --> C["Recursive Chunking<br/>CHUNK_SIZE=500, OVERLAP=80"]
+    C --> D["Sentence Transformers<br/>all-MiniLM-L6-v2"]
+    D --> E["FAISS IndexFlatIP<br/>(data/index/faiss.index + metadata.jsonl)"]
+
+    Q["User Question"] --> G{"Greeting / Small Talk?"}
+    G -- Yes --> GR["Direct Friendly Reply<br/>(0 LLM tokens)"]
+    G -- No --> S{"Summary / Overview?"}
+    S -- Yes --> SP["Evenly Spaced Sampling<br/>(up to 8 chunks)"]
+    S -- No --> VS["Cosine Similarity Search<br/>(TOP_K=4, MIN_SIMILARITY=0.35)"]
+    E --> VS
+    E --> SP
+    VS --> X{"Evidence Found?"}
+    SP --> X
+    X -- No --> REF["Insufficient Information Reply<br/>(0 sources, 0 LLM tokens)"]
+    X -- Yes --> LLM["Groq LLM Streaming Generator<br/>(yield tokens + usage tracking)"]
+    LLM --> CIT["Citation Filter<br/>(extract_cited_sources)"]
+    CIT --> UI["Streamlit Chat UI<br/>(Answer, Verified Excerpts, Cost)"]
+```
+
 1. **Extraction (`src/document_processor.py`)**
-   - PDF pages extracted via `pymupdf` with `page` numbers preserved.
+   - PDF pages extracted via `pymupdf` blocks (`sort=True`) with line-wrap/hyphen normalization and `page` numbers preserved.
    - TXT files decoded via `utf-8-sig` with `page=None`.
 2. **Chunking (`src/document_processor.py`)**
    - `RecursiveCharacterTextSplitter` with `CHUNK_SIZE=500`, `CHUNK_OVERLAP=80`.
@@ -61,6 +87,19 @@ LabhTex_RAG_Assessment/
    - Builds numbered citation context (`[1]`, `[2]`, ...).
    - Streams answer tokens from Groq via `generate_answer_stream()` (Python generator).
    - Matches inline `[n]` citation IDs via `extract_cited_sources()` and returns exact source metadata + excerpts.
+
+---
+
+## Technology Choices
+
+| Component | Choice | Why |
+| --- | --- | --- |
+| PDF Extraction | `PyMuPDF` (`pymupdf`) | Fast local extraction with accurate page numbers and layout block sorting (`sort=True`). |
+| Text Chunking | `RecursiveCharacterTextSplitter` | Splits along natural boundaries (`\n\n`, `\n`, `. `) with overlap to preserve context. |
+| Embeddings | `all-MiniLM-L6-v2` | Lightweight 384-dim local model; no external embedding API cost or latency. |
+| Vector Store | `FAISS` (`IndexFlatIP`) | Exact cosine similarity on normalized vectors with simple disk persistence (`faiss.index`). |
+| LLM | Groq (`openai/gpt-oss-120b` default configurable) | Low-latency streaming API with per-chunk token usage reporting. |
+| UI | `Streamlit` | Rapid responsive chat UI with file upload, session state, `st.write_stream`, and `st.secrets`. |
 
 ---
 
@@ -123,6 +162,48 @@ python src/document_processor.py
 python src/vector_store.py
 python src/rag_pipeline.py
 ```
+
+---
+
+## Testing & Evaluation (Before vs After)
+
+Tested across **10 questions** (`Unit-3 project-management-concepts.pdf` + `employee_handbook.txt`, **102 chunks**, model `openai/gpt-oss-120b`). Full output is saved in `results/evaluation_results.md`.
+
+**Comparison setup:**
+- **Before (Baseline):** `TOP_K=3`, cosine similarity only, no summary sampling, unfiltered candidate source list.
+- **After (Improved):** `TOP_K=4`, evenly spaced sampling for summary/overview queries, and `extract_cited_sources()` filtering (returns `0` sources on refusals).
+
+**Results Summary — Before: `7/10` | After: `10/10`**
+
+| # | Category | Question | Before | Src (B) | After | Src (A) | After Answer Preview |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Single-section | What are the standard working hours and lunch break? | PASS | 2 | PASS | 1 | The standard working day is 9:00 AM to 5:00 PM, and employees receive a one-hour lunch break. [1] |
+| 2 | Single-section | How many paid casual and sick leave days do employees get? | PASS | 1 | PASS | 1 | Employees receive **12 paid casual leave days** per year and **10 paid sick leave days** per year [1]. |
+| 3 | Single-section | What is the COCOMO model and its three classifications? | PASS | 3 | PASS | 4 | The COCOMO (Constructive Cost Model) is a software-cost estimation method that predicts effort and development time... |
+| 4 | Single-section | How do Gantt charts differ from PERT charts? | PASS | 3 | PASS | 3 | Gantt charts and PERT charts serve different purposes and are suited to different kinds of projects... |
+| 5 | Multi-section | If an employee wants remote work and paid leave, what rules and approval steps apply? | PASS | 1 | PASS | 1 | Remote work up to two days per week with prior approval from the team manager; paid leave rules cited... |
+| 6 | Multi-section | What are the four elements of the management spectrum and what is the purpose of software project planning? | PASS | 3 | PASS | 2 | Four elements: **people, product, process, and project** [1]; planning creates a framework for estimating... |
+| 7 | Summary | Tell me about this document and summarize its key points. | PASS | 2 | PASS | 8 | Summarizes **both** `employee_handbook.txt` and `Unit-3 project-management-concepts.pdf` using evenly spaced chunks. |
+| 8 | Unavailable | What is the company's salary structure and annual bonus percentage? | FAIL | 1 | PASS | 0 | The available documents do not contain sufficient information to answer this question. |
+| 9 | Unavailable | Explain compiler design phases like lexical analysis and parsing. | FAIL | 3 | PASS | 0 | The available documents do not contain sufficient information to answer this question. |
+| 10 | Unavailable | What is the maternity leave policy? | FAIL | 1 | PASS | 0 | The available documents do not contain sufficient information to answer this question. |
+
+**Key Improvement Note:**
+- Baseline returned unfiltered candidate sources (`1`–`3` sources) even on refused unavailable questions (`#8`–`#10`), causing false citations. `extract_cited_sources()` eliminated all false sources (`0` sources on every refusal) and tightened single/multi-section citations (`#1`: 2→1, `#6`: 3→2).
+- Summary sampling expanded coverage on `#7` from `2` cosine-matched chunks to `8` evenly spaced chunks spanning both documents.
+
+### Future Improvements Suggested
+
+1. **Hybrid Retrieval + Reranking** — Combine BM25 keyword search with FAISS dense embeddings and rerank top candidates using a cross-encoder (e.g., `ms-marco-MiniLM-L-6-v2`) to improve precision on exact terms, acronyms, and numbers.
+2. **Citation Normalization & Multi-User Storage** — Normalize non-standard LLM citation formats (e.g., `【1†L3-L4】` → `[1]`), and replace single-disk `data/index/` writes with per-session or vector-DB namespaces (Qdrant/Chroma) for concurrent multi-user deployments.
+3. **Incremental Indexing & Deduplication** — Hash uploaded files (SHA-256) to skip re-embedding unchanged documents and append only new files to the existing FAISS index.
+
+### Example Conversation Screenshots
+
+- [`tests/01.jpg`](tests/01.jpg) — Greeting handling and multi-page document summary with inline citations.
+- [`tests/02.jpg`](tests/02.jpg) — Source excerpt inspection with similarity scores, unavailable-question refusal, and per-query token/cost tracking.
+
+> Add 1–3 more screenshots in `tests/` (e.g., multi-file upload, multi-section Q&A, New Chat isolation) to meet the 3–5 screenshot submission target.
 
 ---
 
