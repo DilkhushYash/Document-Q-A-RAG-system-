@@ -133,7 +133,7 @@ pip install -r requirements.txt
 
 ### 3. Configure environment variables
 
-Copy `.env.example` to `.env` and add your Groq API key:
+create `.env` and add your Groq API key:
 
 ```env
 GROQ_API_KEY=gsk_your_actual_key_here
