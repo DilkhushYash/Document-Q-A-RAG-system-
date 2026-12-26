@@ -168,7 +168,6 @@ python src/document_processor.py
 python src/vector_store.py
 python src/rag_pipeline.py
 ```
-<<<<<<< HEAD
 
 ---
 
