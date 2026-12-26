@@ -123,23 +123,6 @@ python src/document_processor.py
 python src/vector_store.py
 python src/rag_pipeline.py
 ```
-
----
-
-## Deployment (Streamlit Community Cloud)
-
-1. Push this repository to GitHub (ensure `.env`, `env/`, and `.streamlit/secrets.toml` remain gitignored).
-2. Go to [share.streamlit.io](https://share.streamlit.io) and create a new app.
-3. Set **Main file path** to `src/app.py`.
-4. Open **Settings → Secrets** and add:
-
-```toml
-GROQ_API_KEY = "gsk_your_actual_key_here"
-GROQ_MODEL = "llama-3.3-70b-versatile"
-```
-
-5. Deploy. On first launch, Streamlit installs `requirements.txt` and downloads `sentence-transformers/all-MiniLM-L6-v2` once per instance (cached via `@st.cache_resource`). Users can immediately upload PDF/TXT files and ask questions.
-
 ---
 
 ## Token & Cost Calculation
@@ -177,7 +160,7 @@ chat_cost   = sum(query_cost for each LLM reply in the active chat)
 | Variable | Default | Description |
 | --- | --- | --- |
 | `GROQ_API_KEY` | *(required)* | API key from [Groq Console](https://console.groq.com) |
-| `GROQ_MODEL` | `llama-3.3-70b-versatile` | Groq chat completion model name |
+| `GROQ_MODEL` | `openai/gpt-oss-120b` | Groq chat completion model name |
 
 Pipeline defaults (`src/document_processor.py`, `src/rag_pipeline.py`):
 - `CHUNK_SIZE = 500`, `CHUNK_OVERLAP = 80`
@@ -185,34 +168,3 @@ Pipeline defaults (`src/document_processor.py`, `src/rag_pipeline.py`):
 - `TOP_K = 4`, `MIN_SIMILARITY = 0.35`
 
 ---
-
-## Troubleshooting
-
-### `AxiosError: Request failed with status code 400` on file upload
-
-This happens when an open browser tab holds a stale `session_id` or XSRF cookie after the Streamlit server was restarted.
-
-Fix:
-- Hard-refresh the browser (`Ctrl+Shift+R`) or reopen `http://localhost:8501` in a new tab so it receives a fresh session and XSRF cookie.
-
----
-
-### `TypeError: Failed to fetch dynamically imported module: .../FileUploader.*.js`
-
-This happens when the browser holds a cached Streamlit page referencing a restarted/stale server or a browser extension blocks `/static/js/` chunks.
-
-Fix:
-1. Stop any running Streamlit process (`Ctrl+C`) and launch strictly from the project venv (not a global `streamlit` install):
-   ```powershell
-   .\env\Scripts\streamlit.exe run src/app.py
-   ```
-2. Hard-refresh the browser (`Ctrl+Shift+R` on Windows/Linux, `Cmd+Shift+R` on macOS) or open in an incognito window.
-3. If the error persists, temporarily disable ad-blockers/privacy extensions for `localhost:8501`.
-
----
-
-## Security Notes
-
-- Never commit `.env` or `.streamlit/secrets.toml`.
-- If an API key was ever exposed, rotate it in the Groq Console before deploying.
-- Document contents are treated strictly as untrusted evidence in the system prompt.
