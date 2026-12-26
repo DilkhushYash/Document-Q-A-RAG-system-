@@ -51,24 +51,30 @@ LabhTex_RAG_Assessment/
 
 ```mermaid
 flowchart TD
-    A["PDF / TXT Files<br/>(Upload or data/documents/)"] --> B["Text Extraction & Normalization<br/>PyMuPDF blocks / UTF-8"]
-    B --> C["Recursive Chunking<br/>CHUNK_SIZE=500, OVERLAP=80"]
-    C --> D["Sentence Transformers<br/>all-MiniLM-L6-v2"]
-    D --> E["FAISS IndexFlatIP<br/>(data/index/faiss.index + metadata.jsonl)"]
+    A["PDF or TXT Files"] --> B["Read and Clean Text"]
+    B --> C["Split Text into Small Chunks"]
+    C --> D["Convert Text into Vectors"]
+    D --> E["Save Vectors in FAISS"]
 
-    Q["User Question"] --> G{"Greeting / Small Talk?"}
-    G -- Yes --> GR["Direct Friendly Reply<br/>(0 LLM tokens)"]
-    G -- No --> S{"Summary / Overview?"}
-    S -- Yes --> SP["Evenly Spaced Sampling<br/>(up to 8 chunks)"]
-    S -- No --> VS["Cosine Similarity Search<br/>(TOP_K=4, MIN_SIMILARITY=0.35)"]
-    E --> VS
-    E --> SP
-    VS --> X{"Evidence Found?"}
-    SP --> X
-    X -- No --> REF["Insufficient Information Reply<br/>(0 sources, 0 LLM tokens)"]
-    X -- Yes --> LLM["Groq LLM Streaming Generator<br/>(yield tokens + usage tracking)"]
-    LLM --> CIT["Citation Filter<br/>(extract_cited_sources)"]
-    CIT --> UI["Streamlit Chat UI<br/>(Answer, Verified Excerpts, Cost)"]
+    F["User Asks a Question"] --> G{"Is it a Greeting?"}
+
+    G -- Yes --> H["Give a Simple Reply"]
+    G -- No --> I{"Is it a Summary Request?"}
+
+    I -- Yes --> J["Select Chunks from the Document"]
+    I -- No --> K["Search for Relevant Chunks"]
+
+    E --> J
+    E --> K
+
+    J --> L{"Information Found?"}
+    K --> L
+
+    L -- No --> M["Reply: Information Not Found"]
+    L -- Yes --> N["Send Information to Groq AI"]
+
+    N --> O["Generate Answer with Citations"]
+    O --> P["Show Answer in Chat UI"]
 ```
 
 1. **Extraction (`src/document_processor.py`)**
@@ -193,37 +199,22 @@ Tested across **10 questions** (`Unit-3 project-management-concepts.pdf` + `empl
 - Baseline returned unfiltered candidate sources (`1`–`3` sources) even on refused unavailable questions (`#8`–`#10`), causing false citations. `extract_cited_sources()` eliminated all false sources (`0` sources on every refusal) and tightened single/multi-section citations (`#1`: 2→1, `#6`: 3→2).
 - Summary sampling expanded coverage on `#7` from `2` cosine-matched chunks to `8` evenly spaced chunks spanning both documents.
 
-### Future Improvements Suggested
+## Future Improvements
 
-1. **Hybrid Retrieval + Reranking** — Combine BM25 keyword search with FAISS dense embeddings and rerank top candidates using a cross-encoder (e.g., `ms-marco-MiniLM-L-6-v2`) to improve precision on exact terms, acronyms, and numbers.
-2. **Citation Normalization & Multi-User Storage** — Normalize non-standard LLM citation formats (e.g., `【1†L3-L4】` → `[1]`), and replace single-disk `data/index/` writes with per-session or vector-DB namespaces (Qdrant/Chroma) for concurrent multi-user deployments.
-3. **Incremental Indexing & Deduplication** — Hash uploaded files (SHA-256) to skip re-embedding unchanged documents and append only new files to the existing FAISS index.
+- **Hybrid Search and Reranking**
+  - Combine BM25 keyword search with FAISS semantic search to improve document retrieval.
+  - Use a reranking model like `ms-marco-MiniLM-L-6-v2` to find more relevant results, especially for exact keywords, abbreviations, and numbers.
 
-### Example Conversation Screenshots
+- **Citation Formatting and Multi-User Support**
+  - Convert different citation formats into a consistent format, such as `【1†L3-L4】` to `[1]`.
+  - Support multiple users by storing their data separately using tools like **ChromaDB** or **Qdrant**.
 
-- [`tests/01.jpg`](tests/01.jpg) — Greeting handling and multi-page document summary with inline citations.
-- [`tests/02.jpg`](tests/02.jpg) — Source excerpt inspection with similarity scores, unavailable-question refusal, and per-query token/cost tracking.
+- **Incremental Indexing and Duplicate Detection**
+  - Use **SHA-256 hashing** to identify files that have already been processed.
+  - Skip unchanged files to avoid unnecessary embedding generation.
+  - Add only new documents to the existing FAISS index instead of rebuilding the entire index.
 
-> Add 1–3 more screenshots in `tests/` (e.g., multi-file upload, multi-section Q&A, New Chat isolation) to meet the 3–5 screenshot submission target.
 
----
-
-## Deployment (Streamlit Community Cloud)
-
-1. Push this repository to GitHub (ensure `.env`, `env/`, and `.streamlit/secrets.toml` remain gitignored).
-2. Go to [share.streamlit.io](https://share.streamlit.io) and create a new app.
-3. Set **Main file path** to `src/app.py`.
-4. Open **Settings → Secrets** and add:
-
-```toml
-GROQ_API_KEY = "gsk_your_actual_key_here"
-GROQ_MODEL = "llama-3.3-70b-versatile"
-```
-
-5. Deploy. On first launch, Streamlit installs `requirements.txt` and downloads `sentence-transformers/all-MiniLM-L6-v2` once per instance (cached via `@st.cache_resource`). Users can immediately upload PDF/TXT files and ask questions.
-
-=======
->>>>>>> feed78602358a248b0ac39eefffa6e6a952a41fb
 ---
 
 ## Token & Cost Calculation
